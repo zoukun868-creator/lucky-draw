@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>幸运大转盘 - 80项</title>
+    <style>
+        body {
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            background-color: #f0f2f5;
+        }
+
+        h1 { color: #333; margin-bottom: 20px; }
+
+        /* 转盘容器 */
+        .wheel-container {
+            position: relative;
+            width: 350px;
+            height: 350px;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+            border-radius: 50%;
+            border: 10px solid #fff;
+            overflow: hidden;
+        }
+
+        /* 实际的转盘 Canvas */
+        #wheelCanvas {
+            width: 100%;
+            height: 100%;
+            transition: transform 4s cubic-bezier(0.25, 0.1, 0.25, 1); /* 缓动动画 */
+        }
+
+        /* 指针 */
+        .pointer {
+            position: absolute;
+            top: -20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            width: 0; 
+            height: 0; 
+            border-left: 15px solid transparent;
+            border-right: 15px solid transparent;
+            border-top: 30px solid #ff4757;
+            filter: drop-shadow(0 2px 2px rgba(0,0,0,0.3));
+        }
+
+        /* 按钮 */
+        .spin-btn {
+            margin-top: 30px;
+            padding: 15px 40px;
+            font-size: 18px;
+            font-weight: bold;
+            color: white;
+            background: linear-gradient(45deg, #ff4757, #ff6b81);
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(255, 71, 87, 0.4);
+            transition: transform 0.2s;
+        }
+        .spin-btn:active { transform: scale(0.95); }
+        .spin-btn:disabled { background: #ccc; cursor: not-allowed; }
+
+        /* 结果展示区 */
+        #result {
+            margin-top: 20px;
+            font-size: 24px;
+            font-weight: bold;
+            color: #2ed573;
+            min-height: 32px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>幸运大抽奖</h1>
+
+    <div class="wheel-container">
+        <div class="pointer"></div>
+        <canvas id="wheelCanvas" width="800" height="800"></canvas>
+    </div>
+
+    <div id="result"></div>
+    <button class="spin-btn" id="spinBtn" onclick="startSpin()">开始抽奖</button>
+
+    <script>
+        // --- 配置区域 ---
+        const totalItems = 80; // 选项总数
+        const colors = ['#FFDDC1', '#FFABAB', '#FFC3A0', '#D5AAFF', '#85E3FF', '#B9FBC0']; // 扇形颜色轮换
+        
+        // 生成奖品列表 (你可以手动修改这个数组)
+        // 例如: const prizes = ["iPhone", "现金红包", "谢谢惠顾"...];
+        let prizes = [];
+        for(let i = 1; i <= totalItems; i++) {
+            prizes.push("奖项" + i);
+        }
+
+        // --- 初始化转盘 ---
+        const canvas = document.getElementById('wheelCanvas');
+        const ctx = canvas.getContext('2d');
+        const width = canvas.width;
+        const center = width / 2;
+        const radius = width / 2;
+        const arc = (2 * Math.PI) / totalItems; // 每个扇形的弧度
+
+        // 绘制转盘
+        function drawWheel() {
+            for (let i = 0; i < totalItems; i++) {
+                const angle = i * arc - Math.PI / 2; // -PI/2 是为了让第一个扇形从正上方开始算（虽然CSS旋转会改变它，但便于逻辑理解）
+                
+                ctx.beginPath();
+                ctx.fillStyle = colors[i % colors.length];
+                ctx.moveTo(center, center);
+                ctx.arc(center, center, radius, angle, angle + arc);
+                ctx.lineTo(center, center);
+                ctx.fill();
+
+                // 绘制文字 (80个太密了，我们只画线或数字，或者简短文字)
+                ctx.save();
+                ctx.translate(center, center);
+                ctx.rotate(angle + arc / 2);
+                ctx.textAlign = "right";
+                ctx.fillStyle = "#333";
+                ctx.font = "bold 14px Arial";
+                // 文字距离圆心远一点
+                ctx.fillText(prizes[i], radius - 20, 5);
+                ctx.restore();
+            }
+        }
+        
+        drawWheel();
+
+        // --- 抽奖逻辑 ---
+        let currentRotation = 0; // 当前旋转角度
+        let isSpinning = false;
+
+        function startSpin() {
+            if (isSpinning) return;
+            isSpinning = true;
+            document.getElementById('spinBtn').disabled = true;
+            document.getElementById('result').innerText = "抽奖中...";
+
+            // 1. 随机一个结果索引 (0 到 79)
+            const winningIndex = Math.floor(Math.random() * totalItems);
+            
+            // 2. 计算需要旋转的角度
+            // 基础旋转圈数 (比如至少转5圈)
+            const baseRotations = 360 * 5; 
+            
+            // 计算每个扇形的角度
+            const perSliceDeg = 360 / totalItems;
+
+            // 目标角度计算：
+            // 我们希望指针(顶部)指向该扇形。
+            // 因为Canvas绘制时是从正上方(0度/12点钟)顺时针画的。
+            // 如果要让第 N 个扇形停在正上方，转盘需要逆时针旋转 N 个单位，或者顺时针旋转 (Total - N) 个单位。
+            // 这里我们用 CSS rotate 顺时针旋转。
+            
+            // 目标是指针指在 winningIndex 的中心
+            // 指针固定在顶部 (270度位置，或者说CSS的0度位置如果没旋转)
+            // 逻辑简化：算出需要转多少度才能让该扇形转到顶部
+            const targetRotation = 360 - (winningIndex * perSliceDeg + perSliceDeg / 2);
+
+            // 加上之前的旋转角度，防止反转
+            const finalRotation = currentRotation + baseRotations + targetRotation;
+
+            // 修正：确保 finalRotation 是 increasing 的，并且落点正确
+            // 上面的 targetRotation 只是相对一圈的。我们需要把它加到 currentRotation 上，并确保它是整圈后的余量
+            // 简单做法：直接随机一个巨大的角度，然后算结果（反向推算）
+            
+            // --- 采用反向推算逻辑 (更稳健) ---
+            const randomOffset = Math.floor(Math.random() * 360) + 360 * 5; // 随机多转几圈
+            const totalDeg = currentRotation + randomOffset;
+            
+            // 应用 CSS 动画
+            canvas.style.transform = `rotate(${totalDeg}deg)`;
+            
+            currentRotation = totalDeg;
+
+            // 3. 等待动画结束计算结果
+            setTimeout(() => {
+                isSpinning = false;
+                document.getElementById('spinBtn').disabled = false;
+                
+                // 计算最终停在哪个扇形
+                // CSS旋转是顺时针，指针在顶部。
+                // 实际偏移量 = totalDeg % 360
+                const actualDeg = totalDeg % 360;
+                
+                // 解释：转盘转了 actualDeg 度。
+                // 原本在顶部的扇形(索引0)现在转到了 actualDeg 的位置。
+                // 指针依然在顶部 (0度)。
+                // 所以指针下面是：原本在 (360 - actualDeg) 位置的那个扇形。
+                
+                const angleFromTop = (360 - actualDeg) % 360;
+                const index = Math.floor(angleFromTop / perSliceDeg);
+                
+                const winner = prizes[index];
+                document.getElementById('result').innerText = "🎉 恭喜抽中：" + winner;
+                // alert("恭喜抽中：" + winner); // 如果需要弹窗请取消注释
+                
+            }, 4000); // 4000ms 对应 CSS 中的 transition 时间
+        }
+    </script>
+</body>
+</html>
